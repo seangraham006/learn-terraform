@@ -15,3 +15,6 @@ override.tf.json
 
 # Ignore any secret files you might create
 secrets.auto.tfvars
+
+# Ignore the graph
+graph.png
