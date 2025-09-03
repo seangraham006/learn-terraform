@@ -98,14 +98,18 @@ resource "aws_lb_listener" "http" {
 # This defines the ASG, which will launch instances using the launch configuration defined below
 # It also registers the instances with the target group defined below
 resource "aws_autoscaling_group" "example" {
-  launch_configuration = aws_launch_configuration.website_server.name
+  desired_capacity = var.min_instances
+  min_size = var.min_instances
+  max_size = var.max_instances
   vpc_zone_identifier  = data.aws_subnets.default.ids
 
   target_group_arns = [aws_lb_target_group.asg.arn]
   health_check_type = "ELB"
 
-  min_size = var.min_instances
-  max_size = var.max_instances
+  launch_template {
+    id      = aws_launch_template.website_server.id
+    version = "$Latest"
+  }
 
   tag {
     key                 = "Name"
@@ -129,37 +133,32 @@ resource "aws_security_group" "instance" {
 }
 
 # This defines the launch configuration to be used by the ASG to launch instances
-resource "aws_launch_configuration" "website_server" {
-  image_id        = data.aws_ami.ubuntu
+resource "aws_launch_template" "website_server" {
+  name_prefix = "terraform-website-server-"
+  image_id        = data.aws_ami.ubuntu.id
   instance_type   = "t2.micro"
-  security_groups = [aws_security_group.instance.id]
+  
+  vpc_security_group_ids = [aws_security_group.instance.id]
 
   metadata_options {
     http_endpoint = "enabled"
   }
 
-  user_data = <<-EOF
-    #!/bin/bash
+  user_data = base64encode(<<-EOF
+  #!/bin/bash
 
-    echo "Hello, World" > index.html
-    nohup busybox httpd -f -p ${var.server_port} &
-    # sleep 1800
-    # shutdown -h now
+  echo "Hello, World" > index.html
+  nohup busybox httpd -f -p ${var.server_port} &
+  # sleep 1800
+  # shutdown -h now
   EOF
-
-  root_block_device {
-    delete_on_termination = true
-  }
-
-  lifecycle {
-    create_before_destroy = true
-  }
+  )
 }
 
 ##################################### Target Group ####################################
 
 # The ASG will register instances with this target group
-# This accepts traffic from the lb listener rule defined below and forwards it to all the instances in the target group
+# This accepts traffic from the lb listener rule (defined below) and forwards it to all the instances in the target group
 resource "aws_lb_target_group" "asg" {
   name     = "teraform-asg-example"
   port     = var.server_port
@@ -201,7 +200,7 @@ resource "aws_lb_listener_rule" "asg" {
 ##################################### Outputs ####################################
 
 output "alb_dns_name" {
-  value       = aws_lb.example.dns_name
+  value       = aws_lb.example_alb.dns_name
   description = "the DNS name of the load balancer"
   sensitive   = false
 }
